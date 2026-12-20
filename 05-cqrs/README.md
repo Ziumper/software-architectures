@@ -1,74 +1,77 @@
+**English** | [Polski](README.pl.md)
+
 # 05. CQRS (Command Query Responsibility Segregation)
 
-Z posta, sekcja „Kiedy dołożyć więcej”: CQRS warto dołożyć, **gdy odczyty bardzo różnią się
-od zapisów**. Zapis idzie przez agregaty, a odczyt (listy, raporty, wyszukiwanie) przez proste
-zapytania SQL albo osobne widoki.
+From the post, "When to add more": CQRS is worth adding **when reads differ a lot from writes**.
+Writes go through aggregates, and reads (lists, reports, search) go through plain SQL queries
+or separate views.
 
-## Czym jest CQRS
+## What is CQRS
 
-Zasada pochodzi od Bertranda Meyera (CQS: metoda albo zmienia stan, albo zwraca dane),
-a Greg Young przeniósł ją na poziom architektury: **osobny model do zapisu i osobny do odczytu**.
+The principle comes from Bertrand Meyer (CQS: a method either changes state or returns data),
+and Greg Young lifted it to the architecture level: **a separate model for writing and a separate
+one for reading**.
 
 ```
-                 ┌──────────── strona zapisu (Command) ────────────┐
-POST/PATCH  →    Command  →  CommandBus  →  Handler  →  agregat Order  →  tabela orders
+                 ┌───────────── write side (Command) ──────────────┐
+POST/PATCH  →    Command  →  CommandBus  →  Handler  →  Order aggregate  →  orders table
                                                 │
-                                                └─ zdarzenia domenowe (OrderPlaced, OrderShipped)
+                                                └─ domain events (OrderPlaced, OrderShipped)
                                                           │
                                                           ▼
                                                    OrderSummaryProjector
                                                           │
-                 ┌──────────── strona odczytu (Query) ────┼─────────┐
-GET         →    Query  →  QueryBus  →  Handler  →  SQL na order_summaries (widok „pod ekran”)
+                 ┌───────────── read side (Query) ────────┼─────────┐
+GET         →    Query  →  QueryBus  →  Handler  →  SQL on order_summaries (a view shaped for the screen)
 ```
 
-- **Komendy** (`PlaceOrder`, `ShipOrder`) zmieniają stan i nic nie zwracają poza ewentualnym id.
-  Przechodzą przez agregat, który pilnuje reguł.
-- **Zapytania** (`ListCustomerOrders`, `GetOrderDetails`) tylko czytają. Nie dotykają agregatu,
-  nie ładują modeli Eloquenta, zwracają proste DTO.
-- **Read model** (`order_summaries`) jest zdenormalizowany pod konkretne ekrany: ma już policzoną
-  sumę, liczbę pozycji i nazwę klienta. Aktualizuje go projektor na podstawie zdarzeń.
+- **Commands** (`PlaceOrder`, `ShipOrder`) change state and return nothing except, at most, an id.
+  They go through the aggregate, which enforces the rules.
+- **Queries** (`ListCustomerOrders`, `GetOrderDetails`) only read. They do not touch the aggregate,
+  do not load Eloquent models, and return simple DTOs.
+- **The read model** (`order_summaries`) is denormalized for specific screens: the total, the number
+  of items and the customer name are already computed. A projector keeps it up to date from events.
 
-## Struktura
+## Structure
 
 ```
 src/Orders/
-  Write/                    ← model zapisu
-    Domain/Order.php        ← agregat z regułami
-    Command/                ← komendy i ich handlery
+  Write/                    ← the write model
+    Domain/Order.php        ← the aggregate with the rules
+    Command/                ← commands and their handlers
     Infrastructure/
-  Read/                     ← model odczytu
-    Query/                  ← zapytania, handlery, DTO wyników
+  Read/                     ← the read model
+    Query/                  ← queries, handlers, result DTOs
     Projection/OrderSummaryProjector.php
-  Bus/                      ← proste CommandBus i QueryBus na kontenerze Laravela
-  Http/                     ← osobne kontrolery dla komend i zapytań
+  Bus/                      ← a simple CommandBus and QueryBus on top of Laravel's container
+  Http/                     ← separate controllers for commands and queries
 ```
 
-## Na co zwrócić uwagę
+## Things to notice
 
-- **Spójność ostateczna (eventual consistency).** Jeśli projektor działa w kolejce, read model
-  może być przez chwilę nieaktualny. Tu projektor działa synchronicznie, więc tego nie widać,
-  ale wystarczy dodać `ShouldQueue`, żeby to się zmieniło. Interfejs musi to uwzględniać.
-- **Read model można zawsze odbudować** ze stanu zapisu (`php artisan orders:rebuild-read-model`).
-- **CQRS nie wymaga Event Sourcingu ani dwóch baz.** Tu obie strony używają tej samej bazy,
-  różnią się tylko modelem. Event Sourcing to osobny projekt: `../06-event-sourcing`.
+- **Eventual consistency.** If the projector runs on a queue, the read model can be stale for
+  a moment. Here the projector runs synchronously, so you will not see it, but adding `ShouldQueue`
+  changes that. The user interface has to account for it.
+- **The read model can always be rebuilt** from the write side (`php artisan orders:rebuild-read-model`).
+- **CQRS does not require Event Sourcing or two databases.** Here both sides use the same database
+  and differ only in the model. Event Sourcing is a separate project: `../06-event-sourcing`.
 
-## Kiedy warto
+## When it pays off
 
-Gdy ekrany potrzebują danych w zupełnie innym kształcie niż model zapisu (raporty, dashboardy,
-wyszukiwarki), gdy odczytów jest dużo więcej niż zapisów albo gdy zapytania przez ORM i agregaty
-stają się wolne i skomplikowane. Przy prostym CRUD-zie to niepotrzebna komplikacja.
+When screens need data in a very different shape than the write model (reports, dashboards,
+search), when there are far more reads than writes, or when queries through the ORM and aggregates
+become slow and complicated. In a simple CRUD it is unnecessary complexity.
 
-## Jak uruchomić
+## How to run
 
-To jest **szkielet**: zawiera tylko pliki, które pokazują architekturę, bez całego
-szkieletu Laravela (`config/`, `public/`, `storage/` itd.). Najprościej:
+This is a **skeleton**: it contains only the files that show the architecture, without the rest
+of a Laravel application (`config/`, `public/`, `storage/` etc.). The simplest way:
 
 ```bash
 composer create-project laravel/laravel demo
 cd demo
-php artisan install:api          # dodaje routes/api.php i Sanctum
-# skopiuj do demo/ pliki z tego katalogu (nadpisz composer.json albo scal sekcje autoload)
+php artisan install:api          # adds routes/api.php and Sanctum
+# copy the files from this directory into demo/ (replace composer.json or merge the autoload sections)
 composer dump-autoload
 php artisan migrate
 php artisan test

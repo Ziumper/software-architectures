@@ -1,81 +1,92 @@
-# 03. Modularny monolit
+**English** | [Polski](README.pl.md)
 
-Przypadek 2 z posta: jedna aplikacja Laravel, wdrażana jako całość, ale podzielona na moduły
-według obszarów biznesowych. Każdy moduł to **bounded context** z własnym modelem, własnymi
-tabelami i **publicznym API**. Reszta modułu jest wewnętrzna.
+# 03. A modular monolith
+
+Case 2 from the post: one Laravel application, deployed as a whole, but split into modules
+by business area. Each module is a **bounded context** with its own model, its own tables and a
+**public API**. Everything else in the module is internal.
+
+## What is a modular monolith
+
+A single deployable application whose code is divided into **independent modules along business
+boundaries** (e.g. `Sales`, `Billing`, `Inventory`). It combines the simple deployment of a monolith
+with the clear boundaries usually associated with microservices, without network calls and
+distributed transactions.
+
+## Structure
 
 ```
 src/
-  Sales/                  ← zamówienia
-    Api/                  ← publiczne kontrakty: SalesFacade, DTO, zdarzenia (OrderPlaced)
-    Application/          ← przypadki użycia, nasłuchiwanie cudzych zdarzeń
-    Domain/               ← model zamówienia (tu prosty)
-    Infrastructure/       ← Eloquent, HTTP, rejestracja modułu w Laravelu
-  Billing/                ← faktury
+  Sales/                  ← orders
+    Api/                  ← public contracts: SalesFacade, DTOs, events (OrderPlaced)
+    Application/          ← use cases, listeners for other modules' events
+    Domain/               ← the order model (simple here)
+    Infrastructure/       ← Eloquent, HTTP, registering the module in Laravel
+  Billing/                ← invoices
     Api/                  ← BillingFacade, IssueInvoiceRequest, InvoiceId, InvoicePaid
     Application/
     Domain/
     Infrastructure/
-  Dictionaries/           ← prosty moduł CRUD, bez podziału na warstwy domenowe
+  Dictionaries/           ← a simple CRUD module, no domain layers
     Api/
     Currency.php
     DictionariesServiceProvider.php
     ...
-app/                      ← tylko „skorupa” Laravela: bootstrap, rejestracja modułów
-deptrac.yaml              ← automatyczne pilnowanie granic modułów
-tests/Architecture/       ← to samo sprawdzenie jako test PHPUnit
+app/                      ← only the Laravel "shell": bootstrapping, registering modules
+deptrac.yaml              ← automatic checks of module boundaries
+tests/Architecture/       ← the same check as a PHPUnit test
 ```
 
-## Jak moduły się komunikują
+## How modules communicate
 
-1. **Synchronicznie, przez publiczne API.** `Sales` przed przyjęciem zamówienia pyta
-   `Dictionaries\Api\DictionariesFacade`, czy waluta jest obsługiwana.
-2. **Asynchronicznie, przez zdarzenia integracyjne.** `Sales` publikuje `Sales\Api\Event\OrderPlaced`.
-   `Billing` reaguje (`IssueInvoiceWhenOrderPlaced`) i wystawia fakturę. Gdy faktura zostanie
-   opłacona, `Billing` publikuje `InvoicePaid`, a `Sales` oznacza zamówienie jako opłacone.
+1. **Synchronously, through a public API.** Before accepting an order, `Sales` asks
+   `Dictionaries\Api\DictionariesFacade` whether the currency is supported.
+2. **Asynchronously, through integration events.** `Sales` publishes `Sales\Api\Event\OrderPlaced`.
+   `Billing` reacts (`IssueInvoiceWhenOrderPlaced`) and issues an invoice. When the invoice is paid,
+   `Billing` publishes `InvoicePaid` and `Sales` marks the order as paid.
 
-`Sales` nie wie nic o fakturach, a `Billing` nie zagląda do tabel `Sales`. Zdarzenia zawierają
-**proste typy**, bo są kontraktem między modułami, a nie częścią modelu.
+`Sales` knows nothing about invoices, and `Billing` never looks into the `Sales` tables. Events carry
+**simple types**, because they are a contract between modules, not a part of the model.
 
-Na start zdarzenia idą przez wbudowany dispatcher Laravela (in-process). Listenery implementują
-`ShouldQueue`, więc wystarczy skonfigurować kolejkę, żeby działały asynchronicznie.
-Później można je przenieść na broker wiadomości, nie zmieniając kontraktów.
+At first the events go through Laravel's built-in dispatcher (in-process). The listeners implement
+`ShouldQueue`, so configuring a queue is enough to make them asynchronous. Later they can be moved to
+a message broker without changing the contracts.
 
-## Własne dane modułu
+## Each module owns its data
 
-Każdy moduł ma własne migracje i prefiks tabel (`sales_`, `billing_`, `dictionaries_`).
-**Żadnych joinów między modułami.** Jeśli `Billing` potrzebuje danych z zamówienia, dostaje je
-w zdarzeniu albo pyta przez API.
+Each module has its own migrations and table prefix (`sales_`, `billing_`, `dictionaries_`).
+**No joins between modules.** If `Billing` needs order data, it gets it in the event or asks
+through the API.
 
-## Każdy moduł może mieć inną architekturę
+## Each module can have a different architecture
 
-- `Dictionaries` to zwykły CRUD: model Eloquenta i kontroler (jak w `../01-layered-crud`).
-- `Sales` i `Billing` mają podział na `Application`, `Domain` i `Infrastructure`.
-  Gdyby domena sprzedaży urosła, `Sales` można przebudować na architekturę heksagonalną
-  (zob. `../04-hexagonal-ddd`) bez dotykania innych modułów, o ile jego `Api/` się nie zmieni.
+- `Dictionaries` is a plain CRUD: an Eloquent model and a controller (as in `../01-layered-crud`).
+- `Sales` and `Billing` are split into `Application`, `Domain` and `Infrastructure`.
+  If the sales domain grew, `Sales` could be rebuilt as a hexagonal architecture
+  (see `../04-hexagonal-ddd`) without touching other modules, as long as its `Api/` stays the same.
 
-## Pilnowanie granic
+## Guarding the boundaries
 
 ```bash
-composer require --dev deptrac/deptrac
-vendor/bin/deptrac analyse          # w CI
-php artisan test --filter=ModuleBoundariesTest
+composer install
+vendor/bin/deptrac analyse          # in CI
+vendor/bin/phpunit --bootstrap vendor/autoload.php --no-configuration tests/Architecture
 ```
 
-`deptrac.yaml` pozwala modułom korzystać z siebie nawzajem **tylko przez `Api/`**.
-`tests/Architecture/ModuleBoundariesTest.php` robi to samo bez dodatkowych narzędzi:
-przegląda importy w `src/` i zgłasza każdy import z wnętrza cudzego modułu.
+`deptrac.yaml` lets modules use each other **only through `Api/`**. Plain `use` imports are checked
+too, not only actual usages. `tests/Architecture/ModuleBoundariesTest.php` does the same without
+extra tools: it scans the imports in `src/` and reports every import from the inside of another module.
 
-## Jak uruchomić
+## How to run
 
-To jest **szkielet**: zawiera tylko pliki, które pokazują architekturę, bez całego
-szkieletu Laravela (`config/`, `public/`, `storage/` itd.). Najprościej:
+This is a **skeleton**: it contains only the files that show the architecture, without the rest
+of a Laravel application (`config/`, `public/`, `storage/` etc.). The simplest way:
 
 ```bash
 composer create-project laravel/laravel demo
 cd demo
-php artisan install:api          # dodaje routes/api.php i Sanctum
-# skopiuj do demo/ pliki z tego katalogu (nadpisz composer.json albo scal sekcje autoload)
+php artisan install:api          # adds routes/api.php and Sanctum
+# copy the files from this directory into demo/ (replace composer.json or merge the autoload sections)
 composer dump-autoload
 php artisan migrate
 php artisan test

@@ -1,23 +1,25 @@
+**English** | [Polski](README.pl.md)
+
 # 07. Saga / Process Manager
 
-Z posta: Saga albo Process Manager przydają się **dla procesów rozciągniętych w czasie lub
-obejmujących kilka agregatów albo modułów**, np. zamówienie, płatność, rezerwacja towaru i wysyłka.
+From the post: a saga or a process manager helps **with processes that span time or several
+aggregates or modules**, e.g. an order, a payment, a stock reservation and shipping.
 
-## Czym jest saga
+## What is a saga
 
-Jedna transakcja bazodanowa nie obejmie kilku modułów (a tym bardziej kilku serwisów).
-Saga dzieli proces na **kroki z lokalnymi transakcjami**. Każdy krok ma
-**akcję kompensującą**, która cofa jego skutki, jeśli dalszy krok się nie powiedzie.
+A single database transaction cannot cover several modules (let alone several services).
+A saga splits the process into **steps with local transactions**. Each step has a
+**compensating action** that undoes its effects if a later step fails.
 
-Są dwa style:
+There are two styles:
 
-- **Choreografia:** moduły same reagują na swoje zdarzenia, nie ma centralnego koordynatora.
-  Tak działa przepływ `OrderPlaced → faktura` w `../03-modular-monolith`. Prosto przy 2–3 krokach,
-  ale przy dłuższych procesach trudno zobaczyć, gdzie proces jest i kto co robi.
-- **Orkiestracja (Process Manager):** jeden obiekt zna cały proces, pamięta jego stan, reaguje
-  na zdarzenia i wysyła kolejne komendy. **Ten projekt pokazuje właśnie ten styl.**
+- **Choreography:** modules react to each other's events, with no central coordinator.
+  That is how the `OrderPlaced → invoice` flow works in `../03-modular-monolith`. Simple with 2–3 steps,
+  but in longer processes it is hard to see where the process is and who does what.
+- **Orchestration (Process Manager):** one object knows the whole process, remembers its state, reacts
+  to events and sends the next commands. **This project shows this style.**
 
-## Proces w tym projekcie
+## The process in this project
 
 ```
 OrderPlaced ──► ReserveStock ──► StockReserved ──► CapturePayment ──► PaymentCaptured ──► ShipOrder ──► OrderShipped ✔
@@ -26,42 +28,42 @@ OrderPlaced ──► ReserveStock ──► StockReserved ──► CapturePaym
                StockUnavailable                    PaymentFailed
                      │                                   │
                      ▼                                   ▼
-               CancelOrder ✘                     ReleaseStock (kompensacja) → CancelOrder ✘
+               CancelOrder ✘                     ReleaseStock (compensation) → CancelOrder ✘
 
-Brak odpowiedzi przez 30 min na którymkolwiek kroku → timeout → kompensacja wykonanych kroków.
+No answer within 30 minutes at any step → timeout → compensation of the completed steps.
 ```
 
-| Plik | Co pokazuje |
+| File | What it shows |
 |---|---|
-| `src/Fulfillment/OrderFulfillmentProcess.php` | **Process Manager**: maszyna stanów, decyduje o następnym kroku i kompensacji |
-| `src/Fulfillment/ProcessState.php` | stany procesu (enum) |
-| `src/Fulfillment/OrderFulfillmentHandler.php` | podłącza zdarzenia z modułów do procesu, zapisuje stan, wysyła komendy |
-| `src/Fulfillment/ProcessRepository.php` | trwały stan procesu w tabeli `order_fulfillment_processes` |
-| `src/Fulfillment/Console/ExpireStaleProcessesCommand.php` | obsługa timeoutów (uruchamiana z harmonogramu) |
-| `src/Shared/ContainerCommandBus.php` | prosta szyna komend: komenda → moduł, który ją wykonuje |
-| `src/Inventory`, `src/Payments`, `src/Shipping`, `src/Sales` | uproszczone moduły: przyjmują komendy i publikują zdarzenia |
+| `src/Fulfillment/OrderFulfillmentProcess.php` | **the Process Manager**: a state machine that decides the next step and the compensation |
+| `src/Fulfillment/ProcessState.php` | the process states (an enum) |
+| `src/Fulfillment/OrderFulfillmentHandler.php` | connects module events to the process, saves its state and sends commands |
+| `src/Fulfillment/ProcessRepository.php` | the durable process state in the `order_fulfillment_processes` table |
+| `src/Fulfillment/Console/ExpireStaleProcessesCommand.php` | timeout handling (run by the scheduler) |
+| `src/Shared/ContainerCommandBus.php` | a simple command bus: command → the module that executes it |
+| `src/Inventory`, `src/Payments`, `src/Shipping`, `src/Sales` | simplified modules: they accept commands and publish events |
 
-## Na co zwrócić uwagę
+## Things to notice
 
-- **Stan procesu jest trwały.** Proces trwa minuty albo dni, a serwer może się w tym czasie
-  zrestartować. Dlatego stan jest w bazie, a nie w pamięci.
-- **Idempotentność.** Zdarzenia z kolejki mogą przyjść dwa razy albo w złej kolejności.
-  Process Manager ignoruje zdarzenia, które nie pasują do bieżącego stanu (`isExpected()`).
-- **Kompensacja to nie rollback.** Pieniędzy pobranych z karty nie da się „odpisać” z bazy,
-  trzeba wykonać zwrot. Rezerwację towaru trzeba aktywnie zwolnić.
-- **Logika procesu nie dotyka Laravela.** `OrderFulfillmentProcess` zwraca listę komend do wysłania,
-  więc testuje się go jednostkowo (`tests/Unit/OrderFulfillmentProcessTest.php`).
+- **The process state is durable.** A process can last minutes or days, and the server may restart
+  in the meantime. That is why the state is in the database, not in memory.
+- **Idempotency.** Queued events can arrive twice or out of order. The process manager ignores events
+  that do not match its current state (`isExpected()`).
+- **Compensation is not a rollback.** Money taken from a card cannot be "deleted" from the database,
+  it has to be refunded. A stock reservation has to be actively released.
+- **The process logic does not touch Laravel.** `OrderFulfillmentProcess` returns a list of commands
+  to send, so it can be unit tested (`tests/Unit/OrderFulfillmentProcessTest.php`).
 
-## Jak uruchomić
+## How to run
 
-To jest **szkielet**: zawiera tylko pliki, które pokazują architekturę, bez całego
-szkieletu Laravela (`config/`, `public/`, `storage/` itd.). Najprościej:
+This is a **skeleton**: it contains only the files that show the architecture, without the rest
+of a Laravel application (`config/`, `public/`, `storage/` etc.). The simplest way:
 
 ```bash
 composer create-project laravel/laravel demo
 cd demo
-php artisan install:api          # dodaje routes/api.php i Sanctum
-# skopiuj do demo/ pliki z tego katalogu (nadpisz composer.json albo scal sekcje autoload)
+php artisan install:api          # adds routes/api.php and Sanctum
+# copy the files from this directory into demo/ (replace composer.json or merge the autoload sections)
 composer dump-autoload
 php artisan migrate
 php artisan test

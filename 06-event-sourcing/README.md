@@ -1,68 +1,70 @@
+**English** | [Polski](README.pl.md)
+
 # 06. Event Sourcing
 
-Z posta: Event Sourcing warto rozważyć, **gdy potrzebujesz pełnej historii zmian**: audytu,
-odtwarzania stanu z przeszłości albo analizy, jak doszło do danego wyniku. To duży koszt
-złożoności, więc nie stosuję go domyślnie.
+From the post: Event Sourcing is worth considering **when you need the full history of changes**:
+an audit trail, rebuilding past state, or analysing how a result came about. It adds a lot of
+complexity, so I do not use it by default.
 
-## Czym jest Event Sourcing
+## What is Event Sourcing
 
-W klasycznym podejściu w bazie trzymamy **aktualny stan** (`status = 'paid'`), a historia ginie
-przy każdym `UPDATE`. W Event Sourcingu **źródłem prawdy jest sekwencja zdarzeń**:
+The classic approach stores the **current state** in the database (`status = 'paid'`), and the
+history is lost with every `UPDATE`. In Event Sourcing **the source of truth is a sequence of events**:
 
 ```
 stream: order-7f3a…
-  v1  OrderPlaced        { customerId: c-1, lines: [...] }
-  v2  OrderLineAdded     { sku: PEN-1, quantity: 1, unitPriceInCents: 500 }
+  v1  OrderPlaced        { customerId: c-1 }
+  v2  OrderLineAdded     { sku: BOOK-1, quantity: 2, unitPriceInCents: 4 999 }
   v3  DiscountApplied    { code: WELCOME10, percent: 10 }
-  v4  OrderPaid          { amountInCents: 9 448 }
+  v4  OrderPaid          { amountInCents: 8 998 }
 ```
 
-Stan agregatu to wynik „odtworzenia” zdarzeń po kolei (`apply…()`). Zdarzeń się nie zmienia
-ani nie usuwa, tylko dopisuje nowe.
+The aggregate's state is the result of "replaying" the events in order (`apply…()`). Events are never
+changed or deleted; new ones are only appended.
 
 ```
-komenda → agregat (odtworzony ze zdarzeń) → nowe zdarzenia → Event Store (append-only)
-                                                                    │
-                                                                    ▼
-                                                     projektory → read modele (SQL)
+command → aggregate (rebuilt from events) → new events → Event Store (append-only)
+                                                               │
+                                                               ▼
+                                                 projectors → read models (SQL)
 ```
 
-## Co jest w projekcie
+## What is in the project
 
-| Plik | Co pokazuje |
+| File | What it shows |
 |---|---|
-| `src/Orders/Domain/Order.php` | agregat: metody biznesowe tylko **nagrywają** zdarzenia, a stan zmieniają metody `apply…()` |
-| `src/EventSourcing/AggregateRoot.php` | wspólna mechanika: `recordThat()`, `reconstituteFrom()`, numer wersji |
-| `src/EventSourcing/EventStore.php` | port magazynu zdarzeń |
-| `src/EventSourcing/DatabaseEventStore.php` | adapter na tabeli `event_store` z **optymistyczną współbieżnością** (unikalne `stream_id + version`) |
-| `src/EventSourcing/InMemoryEventStore.php` | adapter do testów |
-| `src/Orders/Projection/OrderHistoryProjector.php` | read model z historią zmian do audytu |
-| `src/Orders/Projection/OrderTotalsProjector.php` | read model z bieżącymi sumami do list |
-| `src/Orders/Console/ReplayProjectionsCommand.php` | odbudowa read modeli przez ponowne odtworzenie wszystkich zdarzeń |
-| `src/Orders/Application/OrderStateAt.php` | „podróż w czasie”: stan zamówienia w dowolnym momencie |
+| `src/Orders/Domain/Order.php` | the aggregate: business methods only **record** events, `apply…()` methods change state |
+| `src/EventSourcing/AggregateRoot.php` | shared mechanics: `recordThat()`, `reconstituteFrom()`, version number |
+| `src/EventSourcing/EventStore.php` | the event store port |
+| `src/EventSourcing/DatabaseEventStore.php` | an adapter on the `event_store` table with **optimistic concurrency** (unique `stream_id + version`) |
+| `src/EventSourcing/InMemoryEventStore.php` | an adapter for tests |
+| `src/Orders/Projection/OrderHistoryProjector.php` | a read model with the change history, for auditing |
+| `src/Orders/Projection/OrderTotalsProjector.php` | a read model with current totals, for lists |
+| `src/Orders/Console/ReplayProjectionsCommand.php` | rebuilding read models by replaying all events |
+| `src/Orders/Application/OrderStateAt.php` | "time travel": the state of an order at any moment |
 
-## Na co zwrócić uwagę
+## Things to notice
 
-- **Zdarzenia to kontrakt na zawsze.** Raz zapisanego zdarzenia nie zmienisz. Zmiana schematu
-  wymaga wersjonowania i upcastingu (`EventSerializer` ma miejsce na mapowanie starych wersji).
-- **Read modele są wtórne.** Można je wyrzucić i odbudować (`php artisan orders:replay`),
-  także w nowym kształcie, z pełnej historii.
-- **Współbieżność.** Dwa równoległe zapisy do tego samego strumienia kończą się
-  `ConcurrencyException` zamiast cichego nadpisania.
-- **Snapshoty** przydają się dopiero przy długich strumieniach (setki zdarzeń). Tu ich nie ma.
-- W prawdziwym projekcie warto rozważyć gotową bibliotekę, np. EventSauce lub
-  `spatie/laravel-event-sourcing`. Tu mechanika jest napisana ręcznie, żeby było ją widać.
+- **Events are a contract forever.** You cannot change an event once it is stored. Changing its schema
+  requires versioning and upcasting (`EventSerializer` is the place to map old versions).
+- **Read models are secondary.** You can drop them and rebuild them (`php artisan orders:replay`),
+  even in a new shape, from the full history.
+- **Concurrency.** Two parallel writes to the same stream end with a `ConcurrencyException`
+  instead of a silent overwrite.
+- **Snapshots** only help with long streams (hundreds of events). There are none here.
+- In a real project consider a ready-made library, e.g. EventSauce or
+  `spatie/laravel-event-sourcing`. Here the mechanics are hand-written so you can see them.
 
-## Jak uruchomić
+## How to run
 
-To jest **szkielet**: zawiera tylko pliki, które pokazują architekturę, bez całego
-szkieletu Laravela (`config/`, `public/`, `storage/` itd.). Najprościej:
+This is a **skeleton**: it contains only the files that show the architecture, without the rest
+of a Laravel application (`config/`, `public/`, `storage/` etc.). The simplest way:
 
 ```bash
 composer create-project laravel/laravel demo
 cd demo
-php artisan install:api          # dodaje routes/api.php i Sanctum
-# skopiuj do demo/ pliki z tego katalogu (nadpisz composer.json albo scal sekcje autoload)
+php artisan install:api          # adds routes/api.php and Sanctum
+# copy the files from this directory into demo/ (replace composer.json or merge the autoload sections)
 composer dump-autoload
 php artisan migrate
 php artisan test

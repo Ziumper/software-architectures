@@ -1,25 +1,27 @@
-# 02. Ten sam CRUD w układzie Vertical Slice
+**English** | [Polski](README.pl.md)
 
-Ten sam słownik kategorii co w `../01-layered-crud`, ale w innym układzie.
+# 02. The same CRUD as vertical slices
 
-## Czym jest Vertical Slice
+The same category dictionary as in `../01-layered-crud`, organized differently.
 
-Architekturę opisał Jimmy Bogard. Kod jest podzielony **według funkcji (przypadków użycia),
-a nie według warstw**. Zamiast poziomych warstw (`Controllers/`, `Services/`, `Repositories/`)
-są pionowe „plastry”: każdy zawiera wszystko, czego potrzebuje jedna operacja,
-czyli endpoint, walidację, logikę i zapytanie do bazy.
+## What is Vertical Slice
 
-Idea: **zmiany w systemie zwykle dotyczą jednej funkcji, a nie jednej warstwy**. Skoro tak,
-kod jednej funkcji powinien leżeć razem. Plastry są od siebie niezależne, więc każdy może mieć
-taką złożoność, jakiej potrzebuje.
+The architecture was described by Jimmy Bogard. Code is split **by feature (use case),
+not by layer**. Instead of horizontal layers (`Controllers/`, `Services/`, `Repositories/`)
+there are vertical "slices": each one contains everything a single operation needs,
+that is the endpoint, validation, logic and database query.
 
-## Kiedy stosować
+The idea: **changes to a system usually affect one feature, not one layer**. So the code of one
+feature should live together. Slices are independent of each other, so each one can be as simple
+or as complex as it needs to be.
 
-CRUD i aplikacje z wieloma niezależnymi operacjami: panele, API, proste moduły. Dobrze sprawdza się
-też jako wnętrze modułu modularnego monolitu. Gdy jedna operacja zaczyna mieć dużo reguł, można
-wewnątrz plastra dodać model domenowy, nie zmieniając reszty.
+## When to use it
 
-## Struktura
+CRUDs and applications with many independent operations: admin panels, APIs, simple modules.
+It also works well inside a module of a modular monolith. When one operation starts collecting
+rules, you can add a domain model inside that slice without changing the rest.
+
+## Structure
 
 ```
 app/Features/Categories/
@@ -33,37 +35,37 @@ app/Features/Categories/
     RenameCategoryRequest.php
   DeleteCategory/     ← DELETE /api/categories/{category}
     DeleteCategoryEndpoint.php
-  Category.php        ← wspólny model Eloquenta całej funkcji
-  routes.php          ← trasy tej funkcji w jednym miejscu
+  Category.php        ← the Eloquent model shared by the whole feature
+  routes.php          ← the feature's routes in one place
 ```
 
-Porównanie z architekturą warstwową:
+Compared with the layered architecture:
 
-| | Warstwowa (`01`) | Vertical Slice (`02`) |
+| | Layered (`01`) | Vertical Slice (`02`) |
 |---|---|---|
-| Podział | `Controllers/`, `Services/`, `Repositories/` | `CreateCategory/`, `ListCategories/`, … |
-| Zmiana jednej funkcji | dotyka kilku katalogów | zwykle jednego katalogu |
-| Współdzielenie | serwis wspólny dla wszystkich akcji | każdy plaster ma własny kod, wspólny jest tylko model |
-| Dodanie nowej funkcji | dopisanie metod w kilku klasach | nowy katalog |
+| Split | `Controllers/`, `Services/`, `Repositories/` | `CreateCategory/`, `ListCategories/`, … |
+| Changing one feature | touches several directories | usually one directory |
+| Sharing | one service for all actions | each slice has its own code, only the model is shared |
+| Adding a feature | new methods in several classes | a new directory |
 
-Na co zwrócić uwagę:
+Things to notice:
 
-- **Każdy plaster może mieć inną złożoność.** `ListCategories` to jedno zapytanie, a gdyby
-  `CreateCategory` urósł, mógłby dostać własny handler i obiekty domenowe, bez wpływu na resztę.
-- **Endpointy są jednoakcyjne** (`__invoke`), więc nie ma rosnących „kontrolerów-worków”.
-- **Duplikacja między plastrami jest akceptowana.** Lepiej powtórzyć dwie linijki niż sprzęgać
-  niezależne funkcje wspólnym serwisem.
+- **Each slice can have a different complexity.** `ListCategories` is a single query, and if
+  `CreateCategory` grew, it could get its own handler and domain objects without affecting the rest.
+- **Endpoints are single-action** (`__invoke`), so there are no ever-growing "bag" controllers.
+- **Duplication between slices is accepted.** Repeating two lines is better than coupling
+  independent features through a shared service.
 
-## Jak uruchomić
+## How to run
 
-To jest **szkielet**: zawiera tylko pliki, które pokazują architekturę, bez całego
-szkieletu Laravela (`config/`, `public/`, `storage/` itd.). Najprościej:
+This is a **skeleton**: it contains only the files that show the architecture, without the rest
+of a Laravel application (`config/`, `public/`, `storage/` etc.). The simplest way:
 
 ```bash
 composer create-project laravel/laravel demo
 cd demo
-php artisan install:api          # dodaje routes/api.php i Sanctum
-# skopiuj do demo/ pliki z tego katalogu (nadpisz composer.json albo scal sekcje autoload)
+php artisan install:api          # adds routes/api.php and Sanctum
+# copy the files from this directory into demo/ (replace composer.json or merge the autoload sections)
 composer dump-autoload
 php artisan migrate
 php artisan test

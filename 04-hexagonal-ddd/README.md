@@ -1,81 +1,84 @@
-# 04. Architektura heksagonalna (Ports & Adapters) + taktyczne DDD
+**English** | [Polski](README.pl.md)
 
-Przypadek 3 z posta: **złożona domena biznesowa**. Moduł sprzedaży z zamówieniem, które ma
-stany i reguły (zamówienie nie może być puste, opłacić można tylko nowe zamówienie,
-kwota płatności musi się zgadzać z sumą, waluty nie wolno mieszać).
+# 04. Hexagonal architecture (Ports & Adapters) + tactical DDD
 
-## Czym jest architektura heksagonalna
+Case 3 from the post: **a complex business domain**. A sales module with an order that has states
+and rules: an order cannot be empty, only a new order can be paid, the payment must match the total,
+and currencies cannot be mixed.
 
-Wymyślił ją Alistair Cockburn. **Domena jest w środku, a cały świat zewnętrzny (HTTP, CLI,
-baza danych, bramka płatności, kolejka) podłącza się do niej przez porty i adaptery.**
+## What is a hexagonal architecture
 
-- **Port** to interfejs zdefiniowany przez rdzeń aplikacji: czego potrzebuje (`OrderRepository`,
-  `PaymentGateway`) albo co oferuje (przypadki użycia).
-- **Adapter** to implementacja portu dla konkretnej technologii: `EloquentOrderRepository`,
-  `FakePaymentGateway`, kontroler HTTP, komenda Artisana.
-- **Zależności wskazują do środka.** Domena nie importuje niczego z Laravela.
+It was introduced by Alistair Cockburn. **The domain is in the middle, and the whole outside world
+(HTTP, CLI, database, payment gateway, queue) connects to it through ports and adapters.**
 
-Clean Architecture (Robert C. Martin) i Onion Architecture (Jeffrey Palermo) różnią się nazwami
-i liczbą pierścieni, ale reguła jest ta sama: **zależności tylko w stronę domeny**.
+- **A port** is an interface defined by the core of the application: what it needs (`OrderRepository`,
+  `PaymentGateway`) or what it offers (use cases).
+- **An adapter** implements a port for a specific technology: `EloquentOrderRepository`,
+  `FakePaymentGateway`, an HTTP controller, an Artisan command.
+- **Dependencies point inwards.** The domain imports nothing from Laravel.
+
+Clean Architecture (Robert C. Martin) and Onion Architecture (Jeffrey Palermo) use different names
+and numbers of rings, but the rule is the same: **dependencies point only towards the domain**.
 
 ```
-Adaptery wejściowe      Infrastructure/Http/PayForOrderController, Infrastructure/Console/PayForOrderCommand
+Driving adapters        Infrastructure/Http/PayForOrderController, Infrastructure/Console/PayForOrderCommand
         ↓
-Warstwa aplikacji       Application/PayForOrderHandler, PlaceOrderHandler (orkiestracja, bez reguł)
+Application layer       Application/PayForOrderHandler, PlaceOrderHandler (orchestration, no rules)
         ↓
-Domena                  Domain/Order, Money, OrderLine, OrderStatus, zdarzenia, wyjątki
+Domain                  Domain/Order, Money, OrderLine, OrderStatus, events, exceptions
         ↑
-Porty                   Domain/OrderRepository, Application/Port/PaymentGateway, Application/Port/EventPublisher
+Ports                   Domain/OrderRepository, Application/Port/PaymentGateway, Application/Port/EventPublisher
         ↑
-Adaptery wyjściowe      Infrastructure/Persistence/EloquentOrderRepository, Infrastructure/Payment/FakePaymentGateway,
+Driven adapters         Infrastructure/Persistence/EloquentOrderRepository, Infrastructure/Payment/FakePaymentGateway,
                         Infrastructure/Events/LaravelEventPublisher
 ```
 
-## Taktyczne DDD w tym projekcie
+## Tactical DDD in this project
 
-| Element | Gdzie | Co pokazuje |
+| Building block | Where | What it shows |
 |---|---|---|
-| Agregat | `Domain/Order.php` | jedna granica spójności, pilnuje niezmienników, nie da się wejść w zły stan |
-| Value Object | `Domain/Money.php`, `OrderId.php`, `OrderLine.php` | niemutowalne, porównywane po wartości, same się walidują |
-| Zdarzenia domenowe | `Domain/Event/OrderPlaced.php`, `OrderPaid.php` | agregat je zbiera, handler publikuje po zapisie |
-| Repozytorium | `Domain/OrderRepository.php` (port) + `Infrastructure/Persistence/EloquentOrderRepository.php` (adapter) | domena nie wie, gdzie są dane |
-| Ubiquitous Language | `Order::pay()`, `Order::cancel()` | metody z języka biznesu, nie `setStatus(3)` |
+| Aggregate | `Domain/Order.php` | one consistency boundary that protects invariants; an invalid state cannot be reached |
+| Value Object | `Domain/Money.php`, `OrderId.php`, `OrderLine.php` | immutable, compared by value, self-validating |
+| Domain events | `Domain/Event/OrderPlaced.php`, `OrderPaid.php` | the aggregate records them, the handler publishes them after saving |
+| Repository | `Domain/OrderRepository.php` (port) + `Infrastructure/Persistence/EloquentOrderRepository.php` (adapter) | the domain does not know where the data lives |
+| Ubiquitous Language | `Order::pay()`, `Order::cancel()` | methods named in the business language, not `setStatus(3)` |
 
-## Model anemiczny kontra bogaty
+## Anemic vs rich model
 
-W `examples/Anemic/` jest dla porównania ten sam przypadek w wersji anemicznej: encja z setterami
-i reguły rozsiane po serwisach. Dwa serwisy mogą tam opłacić to samo zamówienie dwa razy.
-W bogatym modelu (`Domain/Order.php`) drugie `pay()` rzuca `OrderCannotBePaidException`.
+For comparison, `examples/Anemic/` contains the same case as an anemic model: an entity with setters
+and rules scattered across services. Two services there can pay for the same order twice.
+In the rich model (`Domain/Order.php`) a second `pay()` throws `OrderCannotBePaidException`.
 
-## Dlaczego Eloquent nie jest modelem domenowym
+## Why Eloquent is not the domain model
 
-Eloquent to Active Record: model sam się zapisuje i ma publiczne atrybuty. To kłóci się z regułą,
-że domena nie zależy od infrastruktury. Dlatego `Order` to zwykła klasa PHP, a
-`EloquentOrderRepository` mapuje ją na `OrderRecord` (model Eloquenta) i z powrotem.
-To koszt: więcej kodu mapującego. W zamian domenę testuje się bez bazy i bez frameworka.
+Eloquent is Active Record: the model saves itself and has public attributes. That conflicts with
+the rule that the domain does not depend on the infrastructure. So `Order` is a plain PHP class,
+and `EloquentOrderRepository` maps it to `OrderRecord` (an Eloquent model) and back.
+The cost is more mapping code. In return, the domain is tested without a database or a framework.
 
-## Testy
+## Tests
 
-- `tests/Unit/Domain/` to czyste testy PHPUnit: bez Laravela i bez bazy. Działają nawet bez
-  instalowania frameworka (`vendor/bin/phpunit tests/Unit`).
-- `tests/Unit/Application/` testuje handler z adapterami w pamięci (`InMemoryOrderRepository`).
-- `tests/Feature/` sprawdza adapter HTTP i Eloquenta razem z Laravelem.
+- `tests/Unit/Domain/` are plain PHPUnit tests: no Laravel, no database
+  (`vendor/bin/phpunit --bootstrap vendor/autoload.php --no-configuration tests/Unit`).
+- `tests/Unit/Application/` tests the handler with in-memory adapters (`InMemoryOrderRepository`).
+- `tests/Feature/` checks the HTTP and Eloquent adapters together with Laravel.
+- `deptrac.yaml` enforces the direction of dependencies: Infrastructure → Application → Domain.
 
-## Kiedy warto, a kiedy to przerost formy
+## When it pays off, and when it is overkill
 
-Warto, gdy reguł jest dużo, obiekty mają stany i przejścia, a wymagania często się zmieniają.
-W prostym CRUD-zie (zob. `../01-layered-crud`) to więcej plików i mapowania bez realnej korzyści.
+It pays off when there are many rules, objects have states and transitions, and requirements change
+often. In a simple CRUD (see `../01-layered-crud`) it means more files and mapping with no real benefit.
 
-## Jak uruchomić
+## How to run
 
-To jest **szkielet**: zawiera tylko pliki, które pokazują architekturę, bez całego
-szkieletu Laravela (`config/`, `public/`, `storage/` itd.). Najprościej:
+This is a **skeleton**: it contains only the files that show the architecture, without the rest
+of a Laravel application (`config/`, `public/`, `storage/` etc.). The simplest way:
 
 ```bash
 composer create-project laravel/laravel demo
 cd demo
-php artisan install:api          # dodaje routes/api.php i Sanctum
-# skopiuj do demo/ pliki z tego katalogu (nadpisz composer.json albo scal sekcje autoload)
+php artisan install:api          # adds routes/api.php and Sanctum
+# copy the files from this directory into demo/ (replace composer.json or merge the autoload sections)
 composer dump-autoload
 php artisan migrate
 php artisan test

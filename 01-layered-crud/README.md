@@ -1,60 +1,61 @@
-# 01. CRUD w architekturze warstwowej (Layered, N-tier)
+**English** | [Polski](README.pl.md)
 
-Przypadek 1 z posta: prosty słownik kategorii produktów. Reguł biznesowych prawie nie ma,
-kończą się na walidacji.
+# 01. A CRUD in a layered architecture (Layered, N-tier)
 
-## Czym jest architektura warstwowa
+Case 1 from the post: a simple dictionary of product categories. There are hardly any business
+rules, they end at validation.
 
-Najstarsza i najbardziej znana architektura. Kod dzieli się **według odpowiedzialności technicznej**
-na warstwy ułożone jedna na drugiej: prezentacja, logika biznesowa, dostęp do danych.
-Każda warstwa korzysta tylko z warstwy pod sobą. Dzięki temu wiadomo, gdzie czego szukać,
-a framework (tu Laravel) od razu podpowiada taki podział.
+## What is a layered architecture
 
-Wady wychodzą przy większej złożoności: jedna zmiana funkcji dotyka wszystkich warstw,
-serwisy rosną w „worki” na logikę, a logika biznesowa zależy od bazy danych (warstwa niżej).
+The oldest and best-known architecture. Code is split **by technical responsibility** into layers
+stacked on top of each other: presentation, business logic and data access. Each layer uses only
+the layer below it. You always know where to look for things, and the framework (Laravel here)
+suggests this split out of the box.
 
-## Kiedy stosować
+The downsides show up as complexity grows: one feature change touches every layer, services grow
+into "bags" of logic, and business logic depends on the database (the layer below).
 
-Proste zarządzanie danymi: słowniki, panel administracyjny, katalog produktów, ustawienia.
-Aplikacja głównie zapisuje i odczytuje dane, a logika kończy się na walidacji.
+## When to use it
 
-## Struktura
+Simple data management: dictionaries, admin panels, product catalogues, settings.
+The application mostly stores and reads data, and the logic ends at validation.
 
+## Structure
 
 ```
-Controller  →  Service  →  Repository (Eloquent)  →  baza danych
+Controller  →  Service  →  Repository (Eloquent)  →  database
 ```
 
-| Warstwa | Plik | Odpowiedzialność |
+| Layer | File | Responsibility |
 |---|---|---|
-| Prezentacja | `app/Http/Controllers/CategoryController.php` | HTTP: wejście, kod odpowiedzi, JSON |
-| Walidacja wejścia | `app/Http/Requests/StoreCategoryRequest.php` | reguły walidacji (framework robi resztę) |
-| Logika | `app/Services/CategoryService.php` | prosta logika, np. wygenerowanie sluga |
-| Dostęp do danych | `app/Repositories/CategoryRepository.php` | zapytania Eloquenta w jednym miejscu |
-| Model | `app/Models/Category.php` | encja ORM, jednocześnie model danych |
+| Presentation | `app/Http/Controllers/CategoryController.php` | HTTP: input, status code, JSON |
+| Input validation | `app/Http/Requests/StoreCategoryRequest.php` | validation rules (the framework does the rest) |
+| Logic | `app/Services/CategoryService.php` | simple logic, e.g. generating a slug |
+| Data access | `app/Repositories/CategoryRepository.php` | Eloquent queries in one place |
+| Model | `app/Models/Category.php` | the ORM entity, which is also the data model |
 
-Na co zwrócić uwagę:
+Things to notice:
 
-- **Encja ORM jest modelem.** Nie ma osobnego modelu domenowego ani mapowania między warstwami.
-- **Framework robi większość pracy:** routing, walidacja (`FormRequest`), serializacja (`JsonResource`), ORM.
-- **Zależności idą w jedną stronę:** kontroler zna serwis, serwis zna repozytorium. Nigdy odwrotnie.
-- W tak prostym kodzie repozytorium jest opcjonalne. Można wołać Eloquenta bezpośrednio z serwisu.
-  Zostawiłem je, żeby warstwy były wyraźnie widoczne.
+- **The ORM entity is the model.** There is no separate domain model and no mapping between layers.
+- **The framework does most of the work:** routing, validation (`FormRequest`), serialization (`JsonResource`), ORM.
+- **Dependencies go one way:** the controller knows the service, the service knows the repository. Never the other way round.
+- In code this simple the repository is optional. You could call Eloquent directly from the service.
+  I kept it to make the layers clearly visible.
 
-Sygnał ostrzegawczy z posta: jeśli w `CategoryService` zaczną się mnożyć `if`-y z regułami
-biznesowymi (stany, wyjątki od reguł), to czas przenieść ten obszar do bogatszego modelu
-(zob. `../04-hexagonal-ddd`).
+A warning sign from the post: if `CategoryService` starts collecting `if`s with business rules
+(states, exceptions to rules), it is time to move this area to a richer model
+(see `../04-hexagonal-ddd`).
 
-## Jak uruchomić
+## How to run
 
-To jest **szkielet**: zawiera tylko pliki, które pokazują architekturę, bez całego
-szkieletu Laravela (`config/`, `public/`, `storage/` itd.). Najprościej:
+This is a **skeleton**: it contains only the files that show the architecture, without the rest
+of a Laravel application (`config/`, `public/`, `storage/` etc.). The simplest way:
 
 ```bash
 composer create-project laravel/laravel demo
 cd demo
-php artisan install:api          # dodaje routes/api.php i Sanctum
-# skopiuj do demo/ pliki z tego katalogu (nadpisz composer.json albo scal sekcje autoload)
+php artisan install:api          # adds routes/api.php and Sanctum
+# copy the files from this directory into demo/ (replace composer.json or merge the autoload sections)
 composer dump-autoload
 php artisan migrate
 php artisan test

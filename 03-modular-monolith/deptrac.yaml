@@ -1,0 +1,42 @@
+deptrac:
+  analyser:
+    # also check plain imports, not only real usages
+    types: [class, class_superglobal, use, file, function, function_call]
+  paths:
+    - ./src
+  exclude_files:
+    - '#.*Test\.php$#'
+  layers:
+    - name: Sales
+      collectors:
+        - type: classLike
+          value: ^App\\Sales\\(?!Api\\).*
+    - name: SalesApi
+      collectors:
+        - type: classLike
+          value: ^App\\Sales\\Api\\.*
+    - name: Billing
+      collectors:
+        - type: classLike
+          value: ^App\\Billing\\(?!Api\\).*
+    - name: BillingApi
+      collectors:
+        - type: classLike
+          value: ^App\\Billing\\Api\\.*
+    - name: Dictionaries
+      collectors:
+        - type: classLike
+          value: ^App\\Dictionaries\\(?!Api\\).*
+    - name: DictionariesApi
+      collectors:
+        - type: classLike
+          value: ^App\\Dictionaries\\Api\\.*
+  ruleset:
+    # A module may use its own API and the public API of other modules, never their internals.
+    Sales: [SalesApi, BillingApi, DictionariesApi]
+    Billing: [BillingApi, SalesApi]
+    Dictionaries: [DictionariesApi]
+    # Public contracts stay self-contained: simple types and other public contracts only.
+    SalesApi: []
+    BillingApi: []
+    DictionariesApi: []

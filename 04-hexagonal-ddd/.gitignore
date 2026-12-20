@@ -1,0 +1,10 @@
+/vendor/
+/node_modules/
+.env
+.phpunit.result.cache
+/storage/*.key
+
+# Tool caches
+.phpunit.cache/
+.deptrac.cache
+composer.lock

@@ -1,0 +1,28 @@
+# Dependencies may only point inwards: Infrastructure -> Application -> Domain.
+deptrac:
+  analyser:
+    # also check plain imports, not only real usages
+    types: [class, class_superglobal, use, file, function, function_call]
+  paths:
+    - ./src
+  layers:
+    - name: Domain
+      collectors:
+        - type: directory
+          value: src/Sales/Domain/.*
+    - name: Application
+      collectors:
+        - type: directory
+          value: src/Sales/Application/.*
+    - name: Infrastructure
+      collectors:
+        - type: directory
+          value: src/Sales/Infrastructure/.*
+    - name: Laravel
+      collectors:
+        - type: classLike
+          value: ^Illuminate\\.*
+  ruleset:
+    Domain: []
+    Application: [Domain]
+    Infrastructure: [Application, Domain, Laravel]

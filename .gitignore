@@ -1,0 +1,29 @@
+# Dependencies (install with `composer install` in each project)
+vendor/
+node_modules/
+composer.lock
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+storage/*.key
+
+# Tool caches
+.phpunit.result.cache
+.phpunit.cache/
+.deptrac.cache
+.php-cs-fixer.cache
+
+# Laravel runtime files (when a project is placed in a full Laravel app)
+storage/logs/
+storage/framework/
+bootstrap/cache/
+database/*.sqlite
+
+# IDE and OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
